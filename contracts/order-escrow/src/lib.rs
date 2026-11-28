@@ -1,0 +1,181 @@
+#![no_std]
+
+use soroban_sdk::{
+    contract, contractimpl, contracttype, token, Address, BytesN, Env, IntoVal, Symbol,
+};
+
+const FUNDED: u32 = 0;
+const RELEASED: u32 = 1;
+const REFUNDED: u32 = 2;
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Order {
+    pub buyer: Address,
+    pub exporter: Address,
+    pub token: Address,
+    pub amount: i128,
+    pub qa: Address,
+    pub freight: Address,
+    pub qa_hash: Option<BytesN<32>>,
+    pub bol_hash: Option<BytesN<32>>,
+    pub deadline: u64,
+    pub status: u32,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub enum OrderKey {
+    Order(u64),
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub enum ConfigKey {
+    NextId,
+    Admin,
+    Splitter,
+}
+
+#[contract]
+pub struct OrderEscrow;
+
+#[contractimpl]
+impl OrderEscrow {
+    pub fn initialize(env: Env, admin: Address) {
+        if env.storage().instance().has(&ConfigKey::Admin) {
+            panic!("already initialized");
+        }
+        admin.require_auth();
+        env.storage().instance().set(&ConfigKey::Admin, &admin);
+        env.storage().instance().set(&ConfigKey::NextId, &0u64);
+    }
+
+    pub fn set_splitter(env: Env, admin: Address, splitter: Address) {
+        let stored: Address = env.storage().instance().get(&ConfigKey::Admin).unwrap();
+        admin.require_auth();
+        assert!(admin == stored, "admin only");
+        env.storage().instance().set(&ConfigKey::Splitter, &splitter);
+    }
+
+    pub fn create_and_fund(
+        env: Env,
+        buyer: Address,
+        exporter: Address,
+        token: Address,
+        amount: i128,
+        qa: Address,
+        freight: Address,
+        deadline: u64,
+    ) -> u64 {
+        assert!(amount > 0, "amount must be positive");
+        assert!(deadline > env.ledger().timestamp(), "invalid deadline");
+        buyer.require_auth();
+
+        token::Client::new(&env, &token).transfer(
+            &buyer,
+            &env.current_contract_address(),
+            &amount,
+        );
+
+        let id: u64 = env.storage().instance().get(&ConfigKey::NextId).unwrap_or(0);
+        env.storage().instance().set(&ConfigKey::NextId, &(id + 1));
+
+        let order = Order {
+            buyer,
+            exporter,
+            token,
+            amount,
+            qa,
+            freight,
+            qa_hash: None,
+            bol_hash: None,
+            deadline,
+            status: FUNDED,
+        };
+        env.storage().persistent().set(&OrderKey::Order(id), &order);
+        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+        id
+    }
+
+    pub fn attest(env: Env, id: u64, signer: Address, doc_hash: BytesN<32>) {
+        signer.require_auth();
+        let mut order: Order = env.storage().persistent().get(&OrderKey::Order(id)).unwrap();
+        assert!(order.status == FUNDED, "order not funded");
+
+        if signer == order.qa {
+            order.qa_hash = Some(doc_hash);
+        } else if signer == order.freight {
+            order.bol_hash = Some(doc_hash);
+        } else {
+            panic!("not an attestor");
+        }
+
+        env.storage().persistent().set(&OrderKey::Order(id), &order);
+        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+    }
+
+    pub fn refund(env: Env, id: u64) {
+        let mut order: Order = env.storage().persistent().get(&OrderKey::Order(id)).unwrap();
+        assert!(order.status == FUNDED, "order not funded");
+        assert!(env.ledger().timestamp() > order.deadline, "deadline not reached");
+
+        token::Client::new(&env, &order.token).transfer(
+            &env.current_contract_address(),
+            &order.buyer,
+            &order.amount,
+        );
+        order.status = REFUNDED;
+        env.storage().persistent().set(&OrderKey::Order(id), &order);
+        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+    }
+
+    pub fn release(
+        env: Env,
+        id: u64,
+        price_per_kg: i128,
+        farmer_pct: u32,
+        aggregator_fee: i128,
+    ) {
+        let mut order: Order = env.storage().persistent().get(&OrderKey::Order(id)).unwrap();
+        assert!(order.status == FUNDED, "order not funded");
+        assert!(order.qa_hash.is_some(), "QA attestation missing");
+        assert!(order.bol_hash.is_some(), "freight attestation missing");
+        assert!(farmer_pct <= 10_000, "farmer percentage exceeds 100%");
+        assert!(aggregator_fee >= 0, "invalid aggregator fee");
+
+        let splitter: Address = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::Splitter)
+            .expect("splitter not configured");
+
+        token::Client::new(&env, &order.token).transfer(
+            &env.current_contract_address(),
+            &splitter,
+            &order.amount,
+        );
+
+        let args = soroban_sdk::vec![
+            &env,
+            id.into_val(&env),
+            order.token.into_val(&env),
+            order.exporter.into_val(&env),
+            order.amount.into_val(&env),
+            price_per_kg.into_val(&env),
+            farmer_pct.into_val(&env),
+            aggregator_fee.into_val(&env),
+        ];
+        let _: () = env.invoke_contract(&splitter, &Symbol::new(&env, "release"), args);
+
+        order.status = RELEASED;
+        env.storage().persistent().set(&OrderKey::Order(id), &order);
+        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+    }
+
+    pub fn get_order(env: Env, id: u64) -> Order {
+        env.storage().persistent().get(&OrderKey::Order(id)).unwrap()
+    }
+}
+
+mod test;
