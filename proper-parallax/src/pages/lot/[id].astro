@@ -34,4 +34,19 @@ const orderContract = import.meta.env.PUBLIC_ORDER_ESCROW_ID ?? '';
   a { color:#77d6a6; text-decoration:none; } .eyebrow { color:#77d6a6; letter-spacing:.15em; font-size:11px; margin-top:52px; } h1 { font-size:48px; margin:8px 0 24px; }
   .card { background:#0a1913; border:1px solid #20382e; border-radius:16px; padding:20px; } .status { display:flex; gap:10px; align-items:center; } .status span { width:9px;height:9px;border-radius:50%;background:#f2c94c;box-shadow:0 0 0 5px #3c3520; } .card p { color:#91a69b; }
   .timeline { border-left:1px solid #294638; margin:40px 0 0 12px; } .timeline article { display:flex; gap:18px; padding:0 0 32px 22px; position:relative; } .timeline i { position:absolute; left:-6px; top:5px; width:11px;height:11px;border-radius:50%;background:#77d6a6; } .timeline strong { display:block; } .timeline p { color:#91a69b; margin:7px 0 0; }
+
+  @media (max-width: 760px) {
+    main { width: calc(100% - 24px); padding:20px 0 40px; }
+    .eyebrow { margin-top:36px; }
+    h1 { font-size:36px; overflow-wrap:anywhere; }
+    .card { padding:16px; }
+    .status { align-items:flex-start; line-height:1.4; }
+    .timeline { margin-left:8px; }
+    .timeline article { gap:14px; padding-left:18px; }
+  }
+
+  @media (max-width: 420px) {
+    h1 { font-size:30px; }
+    .card p { font-size:14px; overflow-wrap:anywhere; }
+  }
 </style>

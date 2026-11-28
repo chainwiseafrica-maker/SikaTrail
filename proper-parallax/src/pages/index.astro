@@ -166,5 +166,33 @@ const poolContract = import.meta.env.PUBLIC_ADVANCE_POOL_ID ?? '';
   .note,.hash { color:#90a79a; background:#07130f; border-radius:9px; padding:12px; font-size:12px; white-space:pre-line; }
   .timeline { margin-top:18px; } .timeline article { display:flex; gap:14px; } .timeline i { width:10px; height:10px; border-radius:50%; background:#77d6a6; margin-top:5px; box-shadow:0 0 0 5px #173326; } .timeline p { color:#91a69b; }
   footer { display:flex; gap:18px; flex-wrap:wrap; color:#71877b; font-size:11px; padding:18px 0 40px; }
-  @media(max-width:760px) { h2 { font-size:34px; } .hero,.grid-two { grid-template-columns:1fr; } form#fund-order { grid-template-columns:1fr; } .metrics { grid-template-columns:1fr 1fr 1fr; } }
+  @media(max-width:760px) {
+    .shell { width: calc(100% - 24px); }
+    .topbar { align-items:flex-start; gap:16px; }
+    .status { max-width:180px; text-align:center; }
+    h1 { font-size:24px; }
+    h2 { font-size:32px; line-height:1.12; }
+    h3 { font-size:21px; }
+    .hero { grid-template-columns:1fr; gap:28px; padding:36px 0 28px; }
+    .metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .metrics article { padding:12px 8px; text-align:center; }
+    .metrics strong { font-size:17px; }
+    .tabs { overflow-x:auto; scrollbar-width:none; }
+    .tab { flex:0 0 auto; padding:12px 14px; }
+    .panel { padding:16px; border-radius:14px; }
+    .panel-heading { gap:12px; }
+    .panel-heading > span { flex:0 0 auto; }
+    form#fund-order,.grid-two { grid-template-columns:1fr; }
+    input,select,button { min-width:0; }
+    footer { flex-direction:column; gap:8px; }
+  }
+
+  @media(max-width:420px) {
+    .topbar { flex-direction:column; }
+    .status { max-width:none; }
+    h2 { font-size:28px; }
+    .metrics { grid-template-columns:1fr; }
+    .metrics article { text-align:left; }
+    .panel-heading { flex-direction:column; }
+  }
 </style>
