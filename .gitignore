@@ -5,3 +5,7 @@ target
 .soroban
 .stellar
 proper-parallax/
+sikatrail.zip
+node_modules/
+target/
+dist/
