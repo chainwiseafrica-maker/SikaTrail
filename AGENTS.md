@@ -1,14 +1,16 @@
 # Agent instructions
 
+## Soroban workspace
+
 This is a Stellar smart-contract workspace (Soroban). Each contract is a workspace member under `contracts/<name>/`.
 
-## Layout
+### Layout
 
 - `Cargo.toml` — workspace root; contract crates inherit `soroban-sdk` from here
 - `contracts/<name>/src/lib.rs` — contract implementation (`#![no_std]`)
 - `contracts/<name>/src/test.rs` — host-side unit tests
 
-## Build
+### Build
 
 From the workspace root:
 
@@ -22,7 +24,7 @@ Do not substitute this with `cargo build --target wasm32v1-none`. `stellar contr
 
 The `wasm32v1-none` Rust target must be installed (`rustup target add wasm32v1-none`). Rust 1.84 or newer is required for that target. Rust 1.82 and 1.83 cannot build contracts.
 
-## Test
+### Test
 
 Host tests run with the normal Cargo test harness (not on-chain):
 
@@ -32,7 +34,7 @@ cargo test
 
 A single crate: `cargo test -p <name>`.
 
-## Deploy and invoke
+### Deploy and invoke
 
 On testnet, after a successful build:
 
@@ -50,9 +52,16 @@ stellar contract invoke \
   -- hello --to world
 ```
 
-The sample `hello_world` contract exposes `hello(to: String) -> Vec<String>`. Replace that with your own functions; `stellar contract invoke --id <id> -- -h` prints the generated CLI for the deployed contract.
+The sample `hello_world` contract exposes `hello(to: String) -> Vec<String>`.
 
-## Further reading
+## Astro development
 
-- https://developers.stellar.org/docs/build/smart-contracts/overview
-- https://github.com/stellar/soroban-examples
+The frontend is an Astro project. Start the development server in background mode:
+
+```sh
+astro dev --background
+```
+
+Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
+
+Full Astro documentation: https://docs.astro.build

@@ -1,23 +1,51 @@
-# Soroban Project
+# SikaTrail
 
-## Project Structure
+SikaTrail combines a Soroban smart-contract workspace with an Astro frontend.
 
-This repository uses the recommended structure for a Soroban project:
+## Project structure
 
 ```text
-.
-├── contracts
-│   └── hello_world
-│       ├── src
-│       │   ├── lib.rs
-│       │   └── test.rs
-│       └── Cargo.toml
-├── Cargo.toml
-├── AGENTS.md
-└── README.md
+contracts/       Soroban smart-contract crates
+src/             Astro frontend source
+public/          Static frontend assets
+packages/        Generated or shared contract TypeScript clients
 ```
 
-- New Soroban contracts can be put in `contracts`, each in their own directory. There is already a `hello_world` contract in there to get you started.
-- If you initialized this project with any other example contracts via `--with-example`, those contracts will be in the `contracts` directory as well.
-- Contracts should have their own `Cargo.toml` files that rely on the top-level `Cargo.toml` workspace for their dependencies.
-- Frontend libraries can be added to the top-level directory as well. If you initialized this project with a frontend template via `--frontend-template` you will have those files already included.
+## Soroban contracts
+
+Build all contracts:
+
+```sh
+stellar contract build
+```
+
+Run host-side tests:
+
+```sh
+cargo test
+```
+
+Build one contract:
+
+```sh
+stellar contract build --package <contract-name>
+```
+
+## Astro frontend
+
+Install dependencies and start the development server:
+
+```sh
+npm install
+npm run dev
+```
+
+Useful commands:
+
+```sh
+npm run dev       # Start the local development server
+npm run build     # Build the frontend
+npm run preview   # Preview the production build
+```
+
+See https://docs.astro.build for Astro documentation.
