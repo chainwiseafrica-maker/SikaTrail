@@ -36,6 +36,17 @@ const DEBUG = true
 
 type OrderEntry = { id: string; data: any }
 
+const TABS = [
+  { id: 'fund', label: 'Fund' },
+  { id: 'attest', label: 'Attest' },
+  { id: 'trace', label: 'Trace' },
+  { id: 'orders', label: 'Orders' },
+  { id: 'loans', label: 'Loans' },
+  { id: 'payout', label: 'Payout' },
+] as const
+
+type TabId = (typeof TABS)[number]['id']
+
 // Start the wallet kit once. The try/catch protects against hot-reload re-initialising it.
 try {
   StellarWalletsKit.init({
@@ -152,6 +163,16 @@ function statusLabel(status: any) {
   return String(value ?? 'Unknown')
 }
 
+function statusClass(status: any) {
+  const label = statusLabel(status)
+  return ['Funded', 'Released', 'Refunded'].includes(label) ? label.toLowerCase() : 'unknown'
+}
+
+function shortAddress(value: unknown) {
+  const text = String(value ?? '')
+  return text.length > 14 ? `${text.slice(0, 6)}...${text.slice(-6)}` : text
+}
+
 function hexToBytes(hex: string) {
   const bytes = new Uint8Array(hex.match(/.{2}/g)!.map((byte) => parseInt(byte, 16)))
   const NodeBuffer = (globalThis as any).Buffer
@@ -212,6 +233,7 @@ async function readContract(contractId: string, method: string, args: any[] = []
 }
 
 function App() {
+  const [tab, setTab] = useState<TabId>('fund')
   const [walletAddress, setWalletAddress] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
@@ -783,6 +805,11 @@ function App() {
     void runAction(scope, action, lock)
   }
 
+  function goTo(next: TabId) {
+    setTab(next)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   return (
     <main className="shell">
       <header className="topbar">
@@ -818,68 +845,87 @@ function App() {
         </div>
       </section>
 
-      <section className="panel active">
-        <div className="panel-heading">
-          <div><p className="step">01</p><h3>Fund an order</h3></div>
-          <span>Buyer wallet</span>
-        </div>
-        <form className="fund-order" onSubmit={(event) => submit(event, 'fundEscrow', fundEscrow)}>
-          <label>
-            Exporter address
-            <input
-              value={fundForm.exporter}
-              onChange={(event) => setFundForm((value) => ({ ...value, exporter: event.target.value }))}
-              placeholder="G... or C..."
-            />
-          </label>
-          <label>
-            XLM amount
-            <input
-              value={fundForm.amount}
-              onChange={(event) => setFundForm((value) => ({ ...value, amount: event.target.value }))}
-              type="number"
-              min="0.0000001"
-              step="0.0000001"
-            />
-          </label>
-          <label>
-            QA attestor
-            <input
-              value={fundForm.qa}
-              onChange={(event) => setFundForm((value) => ({ ...value, qa: event.target.value }))}
-              placeholder="G..."
-            />
-          </label>
-          <label>
-            Freight attestor
-            <input
-              value={fundForm.freight}
-              onChange={(event) => setFundForm((value) => ({ ...value, freight: event.target.value }))}
-              placeholder="G..."
-            />
-          </label>
-          <label>
-            Deadline
-            <input
-              value={fundForm.deadline}
-              onChange={(event) => setFundForm((value) => ({ ...value, deadline: event.target.value }))}
-              type="datetime-local"
-            />
-          </label>
-          <label>
-            Description
-            <input
-              value={fundForm.description}
-              onChange={(event) => setFundForm((value) => ({ ...value, description: event.target.value }))}
-              placeholder="Describe the harvest export"
-            />
-          </label>
-          <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Fund Escrow'}</button>
-        </form>
-      </section>
+      <nav className="tabs" role="tablist" aria-label="Sections">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={`tab${tab === item.id ? ' active' : ''}`}
+            onClick={() => goTo(item.id)}
+          >
+            {item.label}
+            {item.id === 'orders' && orders.length > 0 && <span className="count">{orders.length}</span>}
+          </button>
+        ))}
+      </nav>
 
-      <section className="grid-two">
-        <div className="panel active">
+      {tab === 'fund' && (
+        <section className="panel">
+          <div className="panel-heading">
+            <div><p className="step">01</p><h3>Fund an order</h3></div>
+            <span>Buyer wallet</span>
+          </div>
+          <form className="fund-order" onSubmit={(event) => submit(event, 'fundEscrow', fundEscrow)}>
+            <label>
+              Exporter address
+              <input
+                value={fundForm.exporter}
+                onChange={(event) => setFundForm((value) => ({ ...value, exporter: event.target.value }))}
+                placeholder="G... or C..."
+              />
+            </label>
+            <label>
+              XLM amount
+              <input
+                value={fundForm.amount}
+                onChange={(event) => setFundForm((value) => ({ ...value, amount: event.target.value }))}
+                type="number"
+                inputMode="decimal"
+                min="0.0000001"
+                step="0.0000001"
+              />
+            </label>
+            <label>
+              QA attestor
+              <input
+                value={fundForm.qa}
+                onChange={(event) => setFundForm((value) => ({ ...value, qa: event.target.value }))}
+                placeholder="G..."
+              />
+            </label>
+            <label>
+              Freight attestor
+              <input
+                value={fundForm.freight}
+                onChange={(event) => setFundForm((value) => ({ ...value, freight: event.target.value }))}
+                placeholder="G..."
+              />
+            </label>
+            <label>
+              Deadline
+              <input
+                value={fundForm.deadline}
+                onChange={(event) => setFundForm((value) => ({ ...value, deadline: event.target.value }))}
+                type="datetime-local"
+              />
+            </label>
+            <label>
+              Description
+              <input
+                value={fundForm.description}
+                onChange={(event) => setFundForm((value) => ({ ...value, description: event.target.value }))}
+                placeholder="Describe the harvest export"
+              />
+            </label>
+            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Fund Escrow'}</button>
+          </form>
+        </section>
+      )}
+
+      {tab === 'attest' && (
+        <section className="panel">
           <div className="panel-heading">
             <div><p className="step">02</p><h3>Attest a document</h3></div>
             <span>QA / Freight</span>
@@ -892,6 +938,7 @@ function App() {
                 onChange={(event) => setAttestForm((value) => ({ ...value, orderId: event.target.value }))}
                 required
                 type="number"
+                inputMode="numeric"
                 min="0"
               />
             </label>
@@ -919,9 +966,11 @@ function App() {
             </div>
             <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Sign Attestation'}</button>
           </form>
-        </div>
+        </section>
+      )}
 
-        <div className="panel active">
+      {tab === 'trace' && (
+        <section className="panel">
           <div className="panel-heading">
             <div><p className="step">03</p><h3>Public lot trace</h3></div>
             <span>Read only</span>
@@ -929,12 +978,18 @@ function App() {
           <form onSubmit={(event) => submit(event, 'viewTrace', readOrder, false)}>
             <label>
               Lot / order ID
-              <input value={traceId} onChange={(event) => setTraceId(event.target.value)} type="number" min="0" />
+              <input
+                value={traceId}
+                onChange={(event) => setTraceId(event.target.value)}
+                type="number"
+                inputMode="numeric"
+                min="0"
+              />
             </label>
             <button type="submit">View trace</button>
           </form>
-          {order && (
-            <div className="timeline">
+          {order ? (
+            <div className="timeline" style={{ marginTop: 16 }}>
               <p><strong>Status:</strong> {statusLabel(order.status)}</p>
               <p><strong>Buyer:</strong> {order.buyer}</p>
               <p><strong>Exporter:</strong> {order.exporter}</p>
@@ -942,163 +997,226 @@ function App() {
               <p><strong>Freight:</strong> {order.bol_hash ? 'Attested' : 'Waiting'}</p>
               <p><strong>Lot / Order ID:</strong> {String(order.id ?? traceId)}</p>
             </div>
+          ) : (
+            <div className="empty" style={{ marginTop: 16 }}>Enter an order ID and press View trace.</div>
           )}
-        </div>
-      </section>
+        </section>
+      )}
 
-      <section className="grid-two">
-        <div className="panel active">
+      {tab === 'orders' && (
+        <section className="panel">
           <div className="panel-heading">
             <div><p className="step">04</p><h3>All orders</h3></div>
             <span>Public list</span>
           </div>
-          <button
-            type="button"
-            onClick={() => void runAction('refreshOrders', () => readAllOrders(), false)}
-          >
-            Refresh orders
-          </button>
-          {orders.length === 0 && (
-            <p className="hash">No orders found yet. Press Refresh orders to try again.</p>
+          <div className="toolbar">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => void runAction('refreshOrders', () => readAllOrders(), false)}
+            >
+              Refresh orders
+            </button>
+          </div>
+          {orders.length === 0 ? (
+            <div className="empty">No orders found yet. Press Refresh orders to try again.</div>
+          ) : (
+            <div className="cards">
+              {orders.map(({ id, data }) => (
+                <article className="card" key={id}>
+                  <div className="card-head">
+                    <strong>Order #{id}</strong>
+                    <span className={`badge ${statusClass(data?.status)}`}>{statusLabel(data?.status)}</span>
+                  </div>
+                  <p><b>{String(data?.description ?? 'No description')}</b></p>
+                  <p>
+                    Amount:{' '}
+                    <b>{data?.amount != null ? (Number(data.amount) / STROOPS).toFixed(7) : '0.0000000'} XLM</b>
+                  </p>
+                  <p>
+                    Deadline:{' '}
+                    <b>{data?.deadline ? new Date(Number(data.deadline) * 1000).toLocaleString() : 'Unknown'}</b>
+                  </p>
+                  <p>Exporter: <b>{shortAddress(data?.exporter)}</b></p>
+                  <p>
+                    <span className={`pill${data?.qa_hash ? '' : ' waiting'}`}>
+                      QA {data?.qa_hash ? 'attested' : 'waiting'}
+                    </span>{' '}
+                    <span className={`pill${data?.bol_hash ? '' : ' waiting'}`}>
+                      Freight {data?.bol_hash ? 'attested' : 'waiting'}
+                    </span>
+                  </p>
+                </article>
+              ))}
+            </div>
           )}
-          {orders.map(({ id, data }) => (
-            <div className="timeline" key={id}>
-              <p><strong>Lot / Order ID:</strong> {id}</p>
-              <p><strong>Description:</strong> {String(data?.description ?? 'No description')}</p>
-              <p>
-                <strong>Deadline:</strong>{' '}
-                {data?.deadline ? new Date(Number(data.deadline) * 1000).toLocaleString() : 'Unknown'}
-              </p>
-              <p>
-                <strong>Amount:</strong>{' '}
-                {data?.amount != null ? (Number(data.amount) / STROOPS).toFixed(7) : '0.0000000'} XLM
-              </p>
-              <p><strong>Status:</strong> {statusLabel(data?.status)}</p>
-              <p><strong>QA:</strong> {data?.qa_hash ? 'Attested' : 'Waiting'}</p>
-              <p><strong>Freight:</strong> {data?.bol_hash ? 'Attested' : 'Waiting'}</p>
-            </div>
-          ))}
-        </div>
+        </section>
+      )}
 
-        <div className="panel active">
-          <div className="panel-heading">
-            <div><p className="step">05</p><h3>Farmer loans</h3></div>
-            <span>Advance pool</span>
+      {tab === 'loans' && (
+        <>
+          <div className="panel-grid">
+            <section className="panel">
+              <div className="panel-heading">
+                <div><p className="step">05</p><h3>Request a loan</h3></div>
+                <span>Advance pool</span>
+              </div>
+              <form onSubmit={(event) => submit(event, 'requestLoan', requestFarmerLoan)}>
+                <label>
+                  Loan amount
+                  <input
+                    value={loanForm.amount}
+                    onChange={(event) => setLoanForm((value) => ({ ...value, amount: event.target.value }))}
+                    required
+                    type="number"
+                    inputMode="decimal"
+                    min="0.0000001"
+                    step="0.0000001"
+                  />
+                </label>
+                <label>
+                  Order ID
+                  <input
+                    value={loanForm.orderId}
+                    onChange={(event) => setLoanForm((value) => ({ ...value, orderId: event.target.value }))}
+                    required
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                  />
+                </label>
+                <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Request Loan'}</button>
+              </form>
+            </section>
+
+            <section className="panel">
+              <div className="panel-heading">
+                <div><p className="step">05</p><h3>Repay a loan</h3></div>
+                <span>Full balance</span>
+              </div>
+              <form onSubmit={(event) => submit(event, 'repayLoan', repayFarmerLoan)}>
+                <label>
+                  Full repayment amount
+                  <input
+                    value={repayForm.amount}
+                    onChange={(event) => setRepayForm((value) => ({ ...value, amount: event.target.value }))}
+                    required
+                    type="number"
+                    inputMode="decimal"
+                    min="0.0000001"
+                    step="0.0000001"
+                  />
+                </label>
+                <label>
+                  Order ID
+                  <input
+                    value={repayForm.orderId}
+                    onChange={(event) => setRepayForm((value) => ({ ...value, orderId: event.target.value }))}
+                    required
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                  />
+                </label>
+                <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Repay Loan'}</button>
+              </form>
+            </section>
           </div>
-          <form onSubmit={(event) => submit(event, 'requestLoan', requestFarmerLoan)}>
-            <label>
-              Loan amount
-              <input
-                value={loanForm.amount}
-                onChange={(event) => setLoanForm((value) => ({ ...value, amount: event.target.value }))}
-                required
-                type="number"
-                min="0.0000001"
-                step="0.0000001"
-              />
-            </label>
-            <label>
-              Order ID
-              <input
-                value={loanForm.orderId}
-                onChange={(event) => setLoanForm((value) => ({ ...value, orderId: event.target.value }))}
-                required
-                type="number"
-                min="0"
-              />
-            </label>
-            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Request Loan'}</button>
-          </form>
-          <form onSubmit={(event) => submit(event, 'repayLoan', repayFarmerLoan)}>
-            <label>
-              Full repayment amount
-              <input
-                value={repayForm.amount}
-                onChange={(event) => setRepayForm((value) => ({ ...value, amount: event.target.value }))}
-                required
-                type="number"
-                min="0.0000001"
-                step="0.0000001"
-              />
-            </label>
-            <label>
-              Order ID
-              <input
-                value={repayForm.orderId}
-                onChange={(event) => setRepayForm((value) => ({ ...value, orderId: event.target.value }))}
-                required
-                type="number"
-                min="0"
-              />
-            </label>
-            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Repay Loan'}</button>
-          </form>
-          <button
-            type="button"
-            onClick={() => void runAction('refreshFarmerLoans', () => readFarmerLoans(), false)}
-          >
-            Refresh farmer loans
-          </button>
-          {farmerLoans.map((loan, index) => (
-            <div className="timeline" key={index}>
-              <p><strong>Farmer:</strong> {String(loan.farmer)}</p>
-              <p><strong>Principal:</strong> {(Number(loan.principal) / STROOPS).toFixed(7)} XLM</p>
-              <p><strong>Balance:</strong> {(Number(loan.balance) / STROOPS).toFixed(7)} XLM</p>
-              <p><strong>Order ID:</strong> {String(loan.order_id)}</p>
-            </div>
-          ))}
-        </div>
-      </section>
 
-      <section className="grid-two">
-        <div className="panel active">
-          <div className="panel-heading">
-            <div><p className="step">06</p><h3>Release funds</h3></div>
-            <span>After both attestations</span>
-          </div>
-          <form onSubmit={(event) => submit(event, 'release', releaseOrder)}>
-            <label>
-              Order ID
-              <input
-                value={releaseForm.orderId}
-                onChange={(event) => setReleaseForm({ orderId: event.target.value })}
-                required
-                type="number"
-                min="0"
-              />
-            </label>
-            <div className="hash">
-              Sends the full escrow to the exporter address on this order (the farmer). Needs both attestations.
+          <section className="panel">
+            <div className="panel-heading">
+              <div><h3>Farmer loans</h3></div>
+              <span>{farmerLoans.length} loan(s)</span>
             </div>
-            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Release Funds'}</button>
-          </form>
-        </div>
-
-        <div className="panel active">
-          <div className="panel-heading">
-            <div><p className="step">07</p><h3>Refund an order</h3></div>
-            <span>After the deadline</span>
-          </div>
-          <form onSubmit={(event) => submit(event, 'refund', refundOrder)}>
-            <label>
-              Order ID
-              <input
-                value={refundForm.orderId}
-                onChange={(event) => setRefundForm({ orderId: event.target.value })}
-                required
-                type="number"
-                min="0"
-              />
-            </label>
-            <div className="hash">
-              Returns the full escrow to the buyer. Only works for funded orders whose deadline has passed.
+            <div className="toolbar">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void runAction('refreshFarmerLoans', () => readFarmerLoans(), false)}
+              >
+                Refresh farmer loans
+              </button>
             </div>
-            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Refund Buyer'}</button>
-          </form>
-        </div>
-      </section>
+            {farmerLoans.length === 0 ? (
+              <div className="empty">No farmer loans yet.</div>
+            ) : (
+              <div className="cards">
+                {farmerLoans.map((loan, index) => (
+                  <article className="card" key={index}>
+                    <div className="card-head">
+                      <strong>Order #{String(loan.order_id)}</strong>
+                      <span className={`badge ${Number(loan.balance) > 0 ? 'funded' : 'released'}`}>
+                        {Number(loan.balance) > 0 ? 'Outstanding' : 'Repaid'}
+                      </span>
+                    </div>
+                    <p>Farmer: <b>{shortAddress(loan.farmer)}</b></p>
+                    <p>Principal: <b>{(Number(loan.principal) / STROOPS).toFixed(7)} XLM</b></p>
+                    <p>Balance: <b>{(Number(loan.balance) / STROOPS).toFixed(7)} XLM</b></p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
-      {status && <p className="note">{status}</p>}
+      {tab === 'payout' && (
+        <div className="panel-grid">
+          <section className="panel">
+            <div className="panel-heading">
+              <div><p className="step">06</p><h3>Release funds</h3></div>
+              <span>After both attestations</span>
+            </div>
+            <form onSubmit={(event) => submit(event, 'release', releaseOrder)}>
+              <label>
+                Order ID
+                <input
+                  value={releaseForm.orderId}
+                  onChange={(event) => setReleaseForm({ orderId: event.target.value })}
+                  required
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                />
+              </label>
+              <div className="hash">
+                Sends the full escrow to the exporter address on this order (the farmer). Needs both attestations.
+              </div>
+              <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Release Funds'}</button>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="panel-heading">
+              <div><p className="step">07</p><h3>Refund an order</h3></div>
+              <span>After the deadline</span>
+            </div>
+            <form onSubmit={(event) => submit(event, 'refund', refundOrder)}>
+              <label>
+                Order ID
+                <input
+                  value={refundForm.orderId}
+                  onChange={(event) => setRefundForm({ orderId: event.target.value })}
+                  required
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                />
+              </label>
+              <div className="hash">
+                Returns the full escrow to the buyer. Only works for funded orders whose deadline has passed.
+              </div>
+              <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Refund Buyer'}</button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {status && (
+        <p className="note" role="status" title="Tap to dismiss" onClick={() => setStatus('')}>
+          {status}
+        </p>
+      )}
 
       <footer>
         <span>OrderEscrow: {ESCROW_ID}</span>
