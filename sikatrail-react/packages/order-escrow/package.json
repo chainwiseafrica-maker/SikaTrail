@@ -7,7 +7,9 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc"
+    "build:bindings": "pnpm --dir packages/order-escrow install && pnpm --dir packages/order-escrow build && pnpm --dir packages/advance-pool install && pnpm --dir packages/advance-pool build",
+    "build": "pnpm run build:bindings && tsc -b && vite build"
+
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.0.1",
