@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm run build:bindings && tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+     "build:bindings": "pnpm --dir packages/order-escrow install && pnpm --dir packages/order-escrow build && pnpm --dir packages/advance-pool install && pnpm --dir packages/advance-pool build",
+     "build": "pnpm run build:bindings && tsc -b && vite build"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.0.1",
