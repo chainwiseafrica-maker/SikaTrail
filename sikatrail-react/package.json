@@ -13,8 +13,8 @@
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@stellar/stellar-sdk": "^16.0.1",
-    "advance-pool": "file:./packages/advance-pool",
-    "order-escrow": "file:./packages/order-escrow",
+    "advance-pool": "link:./packages/advance-pool",
+    "order-escrow": "link:./packages/order-escrow",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
