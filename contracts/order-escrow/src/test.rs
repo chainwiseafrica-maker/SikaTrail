@@ -3,7 +3,7 @@
 use crate::{OrderEscrow, OrderEscrowClient};
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
-    Address, BytesN, Env,
+    Address, BytesN, Env, String,
 };
 
 #[test]
@@ -19,7 +19,6 @@ fn creates_funds_and_rejects_stranger_attestation() {
 
     let contract = env.register(OrderEscrow, ());
     let client = OrderEscrowClient::new(&env, &contract);
-    client.initialize(&buyer);
 
     let token_admin = Address::generate(&env);
     let token_contract = env
@@ -27,6 +26,7 @@ fn creates_funds_and_rejects_stranger_attestation() {
         .address();
     let token = soroban_sdk::token::StellarAssetClient::new(&env, &token_contract);
     token.mint(&buyer, &100_000_000i128);
+    client.initialize(&buyer, &token_contract);
 
     env.ledger().set_timestamp(100);
     let id = client.create_and_fund(
@@ -37,10 +37,12 @@ fn creates_funds_and_rejects_stranger_attestation() {
         &qa,
         &freight,
         &500,
+        &String::from_str(&env, "Cocoa export to Tema"),
     );
 
     let order = client.get_order(&id);
     assert_eq!(order.amount, 100_000_000);
+    assert_eq!(order.id, id);
 
     let hash = BytesN::from_array(&env, &[7u8; 32]);
     let result = client.try_attest(&id, &stranger, &hash);
@@ -48,6 +50,9 @@ fn creates_funds_and_rejects_stranger_attestation() {
 
     client.attest(&id, &qa, &hash);
     assert!(client.get_order(&id).qa_hash.is_some());
+
+    assert_eq!(client.get_order_ids().len(), 1);
+    assert_eq!(client.list_orders().len(), 1);
 }
 
 #[test]
@@ -62,7 +67,6 @@ fn release_requires_both_attestations_and_refund_after_deadline() {
 
     let contract = env.register(OrderEscrow, ());
     let client = OrderEscrowClient::new(&env, &contract);
-    client.initialize(&buyer);
 
     let token_admin = Address::generate(&env);
     let token_contract = env
@@ -70,6 +74,7 @@ fn release_requires_both_attestations_and_refund_after_deadline() {
         .address();
     let token = soroban_sdk::token::StellarAssetClient::new(&env, &token_contract);
     token.mint(&buyer, &100_000_000i128);
+    client.initialize(&buyer, &token_contract);
 
     env.ledger().set_timestamp(100);
     let id = client.create_and_fund(
@@ -80,6 +85,7 @@ fn release_requires_both_attestations_and_refund_after_deadline() {
         &qa,
         &freight,
         &200,
+        &String::from_str(&env, "Cashew export to Accra"),
     );
 
     let hash = BytesN::from_array(&env, &[9u8; 32]);

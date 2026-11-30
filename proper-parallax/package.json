@@ -12,7 +12,13 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@stellar/freighter-api": "^5.0.0",
+    "@stellar/stellar-sdk": "^16.0.1",
     "@stellar/typescript-wallet-sdk": "^6.0.0",
-    "astro": "^7.4.13"
+    "advance-pool": "file:./packages/advance-pool",
+    "astro": "^7.4.13",
+    "buffer": "^6.0.3",
+    "order-escrow": "file:./packages/order-escrow",
+    "payout-splitter": "file:./packages/payout-splitter"
   }
 }

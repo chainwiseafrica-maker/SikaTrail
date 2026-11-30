@@ -27,6 +27,57 @@ const orderContract = import.meta.env.PUBLIC_ORDER_ESCROW_ID ?? '';
   </section>
 </main>
 
+<script>
+  import { Client as EscrowClient } from 'order-escrow';
+
+  const idText = document.querySelector('h1')?.textContent?.replace(/[^0-9]/g, '') ?? '0';
+  const id = BigInt(idText);
+  const card = document.querySelector('.card');
+  const timeline = document.querySelector('.timeline');
+
+  async function loadOrder() {
+    if (!card || !timeline) return;
+
+    const client = new EscrowClient({
+      contractId: import.meta.env.PUBLIC_ORDER_ESCROW_ID,
+      networkPassphrase: import.meta.env.PUBLIC_NETWORK_PASSPHRASE,
+      rpcUrl: import.meta.env.PUBLIC_RPC_URL,
+    });
+
+    try {
+      const read = await client.get_order({ id });
+      const order = read.result;
+      const status = order.status === 0
+        ? 'Funded'
+        : order.status === 1
+          ? 'Released'
+          : 'Refunded';
+
+      card.innerHTML = `
+        <div class="status"><span></span> ${status}</div>
+        <p>Order: ${idText}</p>
+        <p>Buyer: ${order.buyer}</p>
+        <p>Exporter: ${order.exporter}</p>
+        <p>Amount: ${(Number(order.amount) / 10_000_000).toFixed(7)} XLM</p>
+      `;
+
+      timeline.innerHTML = `
+        <article><i></i><div><strong>Escrow funded</strong><p>Status: ${status}</p></div></article>
+        <article><i></i><div><strong>QA attestation</strong><p>${order.qa_hash ? 'Document hash recorded on-chain' : 'Waiting for QA attestation'}</p></div></article>
+        <article><i></i><div><strong>Freight attestation</strong><p>${order.bol_hash ? 'Document hash recorded on-chain' : 'Waiting for freight attestation'}</p></div></article>
+        <article><i></i><div><strong>Payout released</strong><p>${order.status === 1 ? 'Payout released' : 'Waiting for release'}</p></div></article>
+      `;
+    } catch (error) {
+      card.innerHTML = `
+        <div class="status"><span></span> Order unavailable</div>
+        <p>${error instanceof Error ? error.message : String(error)}</p>
+      `;
+    }
+  }
+
+  loadOrder();
+</script>
+
 <style>
   :global(*) { box-sizing:border-box; }
   :global(body) { margin:0; background:#07130f; color:#e9f1ec; font-family:Inter,system-ui,sans-serif; }

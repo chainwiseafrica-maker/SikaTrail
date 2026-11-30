@@ -1,7 +1,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, token, Address, BytesN, Env, IntoVal, Symbol,
+    contract, contractimpl, contracttype, token, Address, BytesN, Env, IntoVal, String, Symbol, Vec,
 };
 
 const FUNDED: u32 = 0;
@@ -11,6 +11,7 @@ const REFUNDED: u32 = 2;
 #[contracttype]
 #[derive(Clone)]
 pub struct Order {
+    pub id: u64,
     pub buyer: Address,
     pub exporter: Address,
     pub token: Address,
@@ -21,6 +22,7 @@ pub struct Order {
     pub bol_hash: Option<BytesN<32>>,
     pub deadline: u64,
     pub status: u32,
+    pub description: String,
 }
 
 #[contracttype]
@@ -35,6 +37,8 @@ pub enum ConfigKey {
     NextId,
     Admin,
     Splitter,
+    LocalToken,
+    OrderIds,
 }
 
 #[contract]
@@ -42,13 +46,14 @@ pub struct OrderEscrow;
 
 #[contractimpl]
 impl OrderEscrow {
-    pub fn initialize(env: Env, admin: Address) {
+    pub fn initialize(env: Env, admin: Address, local_token: Address) {
         if env.storage().instance().has(&ConfigKey::Admin) {
             panic!("already initialized");
         }
         admin.require_auth();
         env.storage().instance().set(&ConfigKey::Admin, &admin);
         env.storage().instance().set(&ConfigKey::NextId, &0u64);
+        env.storage().instance().set(&ConfigKey::LocalToken, &local_token);
     }
 
     pub fn set_splitter(env: Env, admin: Address, splitter: Address) {
@@ -67,9 +72,17 @@ impl OrderEscrow {
         qa: Address,
         freight: Address,
         deadline: u64,
+        description: String,
     ) -> u64 {
         assert!(amount > 0, "amount must be positive");
         assert!(deadline > env.ledger().timestamp(), "invalid deadline");
+        let local_token: Address = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::LocalToken)
+            .expect("local token not configured");
+        assert!(token == local_token, "payments must use local token");
+        assert!(description.len() > 0, "description must not be empty");
         buyer.require_auth();
 
         token::Client::new(&env, &token).transfer(
@@ -82,6 +95,7 @@ impl OrderEscrow {
         env.storage().instance().set(&ConfigKey::NextId, &(id + 1));
 
         let order = Order {
+            id,
             buyer,
             exporter,
             token,
@@ -92,9 +106,19 @@ impl OrderEscrow {
             bol_hash: None,
             deadline,
             status: FUNDED,
+            description,
         };
         env.storage().persistent().set(&OrderKey::Order(id), &order);
         env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+
+        let mut ids: Vec<u64> = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::OrderIds)
+            .unwrap_or(Vec::new(&env));
+        ids.push_back(id);
+        env.storage().instance().set(&ConfigKey::OrderIds, &ids);
+
         id
     }
 
@@ -175,6 +199,28 @@ impl OrderEscrow {
 
     pub fn get_order(env: Env, id: u64) -> Order {
         env.storage().persistent().get(&OrderKey::Order(id)).unwrap()
+    }
+
+    pub fn get_order_ids(env: Env) -> Vec<u64> {
+        env.storage()
+            .instance()
+            .get(&ConfigKey::OrderIds)
+            .unwrap_or(Vec::new(&env))
+    }
+
+    pub fn list_orders(env: Env) -> Vec<Order> {
+        let ids: Vec<u64> = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::OrderIds)
+            .unwrap_or(Vec::new(&env));
+        let mut orders = Vec::new(&env);
+        for id in ids.iter() {
+            if let Some(order) = env.storage().persistent().get::<OrderKey, Order>(&OrderKey::Order(id)) {
+                orders.push_back(order);
+            }
+        }
+        orders
     }
 }
 

@@ -20,11 +20,11 @@ const poolContract = import.meta.env.PUBLIC_ADVANCE_POOL_ID ?? '';
       <div>
         <p class="eyebrow">EXPORT ESCROW</p>
         <h2>Move Ghanaian harvests with a verifiable payout trail.</h2>
-        <p>Fund an order, add QA and freight attestations, and release USDC only when both documents are present.</p>
+        <p>Fund an order, add QA and freight attestations, and release XLM only when both documents are present.</p>
       </div>
       <div class="metrics">
         <article><strong>50%</strong><span>maximum advance</span></article>
-        <article><strong>USDC</strong><span>settlement asset</span></article>
+        <article><strong>XLM</strong><span>local settlement asset</span></article>
         <article><strong>7</strong><span>token decimals</span></article>
       </div>
     </section>
@@ -40,7 +40,7 @@ const poolContract = import.meta.env.PUBLIC_ADVANCE_POOL_ID ?? '';
       <div class="panel-heading"><div><p class="step">01</p><h3>Fund an order</h3></div><span>Buyer wallet</span></div>
       <form id="fund-order">
         <label>Exporter address<input name="exporter" required placeholder="G... or C..." /></label>
-        <label>USDC amount<input name="amount" required type="number" min="1" step="0.0000001" /></label>
+        <label>XLM amount<input name="amount" required type="number" min="0.0000001" step="0.0000001" /></label>
         <label>QA attestor<input name="qa" required placeholder="G..." /></label>
         <label>Freight attestor<input name="freight" required placeholder="G..." /></label>
         <label>Deadline<input name="deadline" required type="datetime-local" /></label>
