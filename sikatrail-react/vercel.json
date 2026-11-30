@@ -1,3 +1,4 @@
 {
-  "installCommand": "pnpm install --no-frozen-lockfile"
+  "installCommand": "pnpm install --no-frozen-lockfile",
+  "buildCommand": "pnpm run build:bindings && pnpm exec tsc -b && pnpm exec vite build"
 }
