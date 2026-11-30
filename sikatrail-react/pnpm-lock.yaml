@@ -15,11 +15,11 @@ importers:
         specifier: ^16.0.1
         version: 16.4.1
       advance-pool:
-        specifier: file:./packages/advance-pool
-        version: file:packages/advance-pool
+        specifier: link:./packages/advance-pool
+        version: link:packages/advance-pool
       order-escrow:
-        specifier: file:./packages/order-escrow
-        version: file:packages/order-escrow
+        specifier: link:./packages/order-escrow
+        version: link:packages/order-escrow
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -1250,9 +1250,6 @@ packages:
       zod:
         optional: true
 
-  advance-pool@file:packages/advance-pool:
-    resolution: {directory: packages/advance-pool, type: directory}
-
   agent-base@6.0.2:
     resolution: {integrity: sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==}
     engines: {node: '>= 6.0.0'}
@@ -1879,9 +1876,6 @@ packages:
   on-exit-leak-free@2.1.2:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
-
-  order-escrow@file:packages/order-escrow:
-    resolution: {directory: packages/order-escrow, type: directory}
 
   ox@0.14.67:
     resolution: {integrity: sha512-6v6UlwgsmiyTujZp0aVDuN8uIBAtl/QZadBADFRZ2zp1+CM9TqDzd+rPKJ5PYvWPlCvz8JvoO9dTr42+1PhBhA==}
@@ -4548,14 +4542,6 @@ snapshots:
       typescript: 5.9.3
       zod: 3.25.76
 
-  advance-pool@file:packages/advance-pool:
-    dependencies:
-      '@stellar/stellar-sdk': 16.4.1
-      buffer: 6.0.3
-    transitivePeerDependencies:
-      - debug
-      - supports-color
-
   agent-base@6.0.2:
     dependencies:
       debug: 4.4.3
@@ -5137,14 +5123,6 @@ snapshots:
       ufo: 1.6.4
 
   on-exit-leak-free@2.1.2: {}
-
-  order-escrow@file:packages/order-escrow:
-    dependencies:
-      '@stellar/stellar-sdk': 16.4.1
-      buffer: 6.0.3
-    transitivePeerDependencies:
-      - debug
-      - supports-color
 
   ox@0.14.67(typescript@5.9.3)(zod@3.22.4):
     dependencies:
