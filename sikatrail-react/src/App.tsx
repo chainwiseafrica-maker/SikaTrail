@@ -18,10 +18,10 @@ import {
 } from '@stellar/stellar-sdk'
 import './App.css'
 
-const RPC_URL = import.meta.env.VITE_RPC_URL
-const NETWORK_PASSPHRASE = import.meta.env.VITE_NETWORK_PASSPHRASE
-const ESCROW_ID = import.meta.env.VITE_ORDER_ESCROW_ID
-const ADVANCE_POOL_ID = import.meta.env.VITE_ADVANCE_POOL_ID
+const RPC_URL = import.meta.env.RPC_URL
+const NETWORK_PASSPHRASE = import.meta.env.NETWORK_PASSPHRASE
+const ESCROW_ID = import.meta.env.ORDER_ESCROW_ID
+const ADVANCE_POOL_ID = import.meta.env.ADVANCE_POOL_ID
 const LOCAL_TOKEN_ID = Asset.native().contractId(NETWORK_PASSPHRASE)
 const STROOPS = 10_000_000
 

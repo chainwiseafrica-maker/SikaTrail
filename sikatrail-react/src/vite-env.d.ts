@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_RPC_URL: string
-  readonly VITE_NETWORK_PASSPHRASE: string
-  readonly VITE_ORDER_ESCROW_ID: string
-  readonly VITE_PAYOUT_SPLITTER_ID: string
-  readonly VITE_ADVANCE_POOL_ID: string
+  readonly RPC_URL: string
+  readonly NETWORK_PASSPHRASE: string
+  readonly ORDER_ESCROW_ID: string
+  readonly PAYOUT_SPLITTER_ID: string
+  readonly ADVANCE_POOL_ID: string
 }
 
 interface ImportMeta {
