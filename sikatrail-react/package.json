@@ -7,12 +7,12 @@
     "dev": "vite",
     "lint": "oxlint",
     "preview": "vite preview",
-     "build:bindings": "pnpm --dir packages/order-escrow install && pnpm --dir packages/order-escrow build && pnpm --dir packages/advance-pool install && pnpm --dir packages/advance-pool build",
-     "build": "pnpm run build:bindings && tsc -b && vite build"
+    "build:bindings": "pnpm --dir packages/order-escrow install && pnpm --dir packages/order-escrow build && pnpm --dir packages/advance-pool install && pnpm --dir packages/advance-pool build",
+    "build": "pnpm run build:bindings && tsc -b && vite build"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@stellar/stellar-sdk": "^16.0.1",
-    "@stellar/varial-sdk": "^7.0.0",
     "advance-pool": "file:./packages/advance-pool",
     "order-escrow": "file:./packages/order-escrow",
     "react": "^19.3.1",

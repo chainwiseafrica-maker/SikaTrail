@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import {
-  getNetworkDetails,
-  isConnected,
-  requestAccess,
-  signTransaction,
-} from '@stellar/varial-sdk'
+import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit/sdk'
+import { defaultModules } from '@creit.tech/stellar-wallets-kit/modules/utils'
 import { Client as EscrowClient } from 'order-escrow'
 import { Client as AdvancePoolClient } from 'advance-pool'
 import {
@@ -14,6 +10,7 @@ import {
   BASE_FEE,
   Contract,
   Keypair,
+  Networks,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -28,10 +25,26 @@ const ADVANCE_POOL_ID = import.meta.env.VITE_ADVANCE_POOL_ID
 const LOCAL_TOKEN_ID = Asset.native().contractId(NETWORK_PASSPHRASE)
 const STROOPS = 10_000_000
 
+// One farmer fulfils the whole order, so the exporter address (the farmer) receives the full payout.
+// The splitter still requires a price above 0, but with farmer_pct = 0 it never affects the amounts.
+const RELEASE_PRICE_PER_KG = 10_000_000n
+const RELEASE_FARMER_PCT = 0
+const RELEASE_AGGREGATOR_FEE = 0n
+
 // Set to false to silence the info logs. Errors are always printed.
 const DEBUG = true
 
 type OrderEntry = { id: string; data: any }
+
+// Start the wallet kit once. The try/catch protects against hot-reload re-initialising it.
+try {
+  StellarWalletsKit.init({
+    modules: defaultModules(),
+    network: NETWORK_PASSPHRASE === Networks.PUBLIC ? Networks.PUBLIC : Networks.TESTNET,
+  } as any)
+} catch (error) {
+  console.warn('[SikaTrail:init] StellarWalletsKit.init failed or was already called', error)
+}
 
 /* ----------------------------- logging helpers ---------------------------- */
 
@@ -122,7 +135,9 @@ function decodeDiagnosticEvents(events: any[] | undefined) {
 /* ------------------------------ other helpers ----------------------------- */
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
+  if (error instanceof Error) return error.message
+  const message = (error as any)?.message
+  return typeof message === 'string' ? message : String(error)
 }
 
 function statusLabel(status: any) {
@@ -218,6 +233,8 @@ function App() {
   const [attestForm, setAttestForm] = useState({ orderId: '', role: 'qa' })
   const [loanForm, setLoanForm] = useState({ orderId: '', amount: '' })
   const [repayForm, setRepayForm] = useState({ orderId: '', amount: '' })
+  const [releaseForm, setReleaseForm] = useState({ orderId: '' })
+  const [refundForm, setRefundForm] = useState({ orderId: '' })
 
   useEffect(() => {
     const config = { RPC_URL, NETWORK_PASSPHRASE, ESCROW_ID, ADVANCE_POOL_ID, LOCAL_TOKEN_ID }
@@ -235,12 +252,13 @@ function App() {
     window.addEventListener('error', onWindowError)
     window.addEventListener('unhandledrejection', onRejection)
 
-    isConnected()
-      .then((result) => {
-        log('init', 'wallet extension check', result)
-        if (result.error) setStatus(result.error.message)
+    // Restore a previously connected wallet, if the kit remembers one.
+    StellarWalletsKit.getAddress()
+      .then((result: any) => {
+        log('init', 'restored wallet', result)
+        if (result?.address) setWalletAddress(result.address)
       })
-      .catch((error) => logError('init', error))
+      .catch(() => log('init', 'no wallet connected yet'))
 
     // Public data: no wallet needed.
     background('readAllOrders', readAllOrders(true))
@@ -299,31 +317,40 @@ function App() {
     }
   }
 
+  // Opens the kit's wallet picker. Clicking again while connected disconnects.
   async function connectWallet() {
-    const extension = await isConnected()
-    log('connectWallet', 'isConnected', extension)
-    if (!extension.isConnected) {
-      throw new Error('Varial is not installed. Install it and refresh the page.')
+    if (walletAddress) {
+      try {
+        await StellarWalletsKit.disconnect()
+      } catch (error) {
+        console.warn('[SikaTrail:connectWallet] disconnect failed', error)
+      }
+      setWalletAddress('')
+      setStatus('Wallet disconnected')
+      return
     }
 
-    const access = await requestAccess()
-    log('connectWallet', 'requestAccess', access)
-    if (access.error || !access.address) {
-      throw new Error(access.error?.message || 'Wallet access was not granted')
+    const { address } = await StellarWalletsKit.authModal()
+    log('connectWallet', 'authModal result', { address })
+    if (!address) throw new Error('Wallet access was not granted')
+
+    // Best-effort network check. Not every wallet reports its network.
+    try {
+      const network: any = await StellarWalletsKit.getNetwork()
+      log('connectWallet', 'wallet network', { network, expected: NETWORK_PASSPHRASE })
+      if (network?.networkPassphrase && network.networkPassphrase !== NETWORK_PASSPHRASE) {
+        throw new Error('Your wallet is on a different network. Switch it to Stellar Testnet.')
+      }
+    } catch (error) {
+      if (errorMessage(error).includes('different network')) throw error
+      console.warn('[SikaTrail:connectWallet] could not read wallet network', error)
     }
 
-    const network = await getNetworkDetails()
-    log('connectWallet', 'getNetworkDetails', { network, expected: NETWORK_PASSPHRASE })
-    if (network.error) throw new Error(network.error.message)
-    if (network.networkPassphrase !== NETWORK_PASSPHRASE) {
-      throw new Error('Switch Varial to Stellar Testnet.')
-    }
-
-    setWalletAddress(access.address)
-    setStatus(`Connected ${access.address.slice(0, 5)}...${access.address.slice(-5)}`)
+    setWalletAddress(address)
+    setStatus(`Connected ${address.slice(0, 5)}...${address.slice(-5)}`)
   }
 
-  // Signs with Varial, submits through the RPC server and polls for the result.
+  // Signs with the connected wallet, submits through the RPC server and polls for the result.
   async function signAndSubmit(transaction: any): Promise<{ result: unknown; txHash: string }> {
     const scope = 'signAndSubmit'
     if (!walletAddress) throw new Error('Connect a wallet first')
@@ -339,21 +366,18 @@ function App() {
     log(scope, 'built transaction XDR', built.toXDR())
 
     log(scope, 'asking wallet to sign')
-    const signed = await signTransaction(built.toXDR(), {
-      address: walletAddress,
+    const { signedTxXdr } = await StellarWalletsKit.signTransaction(built.toXDR(), {
       networkPassphrase: NETWORK_PASSPHRASE,
+      address: walletAddress,
     })
-    log(scope, 'wallet response', signed)
-    if (signed.error) throw new Error(signed.error.message)
+    log(scope, 'wallet returned signed XDR', signedTxXdr)
 
-    const rawSigned = signed as unknown as { signedTxXdr?: unknown; signedTransaction?: unknown }
-    const signedXdr = rawSigned.signedTxXdr ?? rawSigned.signedTransaction
-    if (typeof signedXdr !== 'string' || signedXdr.length === 0) {
-      throw new Error('Varial did not return a valid signed transaction XDR')
+    if (typeof signedTxXdr !== 'string' || signedTxXdr.length === 0) {
+      throw new Error('The wallet did not return a valid signed transaction XDR')
     }
 
     const server = new rpc.Server(RPC_URL, { allowHttp: String(RPC_URL).startsWith('http://') })
-    const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE)
+    const signedTx = TransactionBuilder.fromXDR(signedTxXdr, NETWORK_PASSPHRASE)
 
     log(scope, 'submitting to RPC', RPC_URL)
     const sent = await server.sendTransaction(signedTx)
@@ -438,6 +462,10 @@ function App() {
       !fundForm.description
     ) {
       throw new Error('Complete every escrow field')
+    }
+
+    if (fundForm.qa === fundForm.freight) {
+      throw new Error('QA and freight attestors must be different addresses')
     }
 
     const deadline = Math.floor(new Date(fundForm.deadline).getTime() / 1000)
@@ -553,6 +581,12 @@ function App() {
     log('attest', 'order fetched', current)
     if (!current) throw new Error('Order not found')
 
+    if (current.qa === current.freight) {
+      throw new Error(
+        'This order uses the same address for QA and freight, so freight can never be attested. Create a new order with different addresses.',
+      )
+    }
+
     const configuredSigner = role === 'qa' ? current.qa : current.freight
     const alreadyAttested = role === 'qa' ? Boolean(current.qa_hash) : Boolean(current.bol_hash)
     log('attest', 'pre-checks', {
@@ -588,6 +622,71 @@ function App() {
     setAttestForm({ orderId: '', role: 'qa' })
     setHash('')
     setFileKey((value) => value + 1)
+    background('readAllOrders', readAllOrders(true))
+    if (String(id) === traceId) background('viewTrace', readOrder())
+  }
+
+  // Releases the full escrow to the exporter (the farmer) once both documents are attested.
+  async function releaseOrder() {
+    if (!walletAddress) throw new Error('Connect a wallet first')
+    log('release', 'form values', releaseForm)
+
+    const id = toOrderId(releaseForm.orderId)
+
+    setStatus('Checking order...')
+    const current = await fetchOrder(id)
+    log('release', 'order fetched', current)
+    if (!current) throw new Error('Order not found')
+
+    if (statusLabel(current.status) !== 'Funded') {
+      throw new Error(`This order is ${statusLabel(current.status).toLowerCase()} and cannot be released`)
+    }
+    if (!current.qa_hash) throw new Error('QA attestation is still missing')
+    if (!current.bol_hash) throw new Error('Freight attestation is still missing')
+
+    const args = {
+      id,
+      price_per_kg: RELEASE_PRICE_PER_KG,
+      farmer_pct: RELEASE_FARMER_PCT,
+      aggregator_fee: RELEASE_AGGREGATOR_FEE,
+    }
+    log('release', 'contract arguments', args)
+
+    const sent = await sendCall('release', () => (escrowClient() as any).release(args))
+
+    const paid = (Number(current.amount) / STROOPS).toFixed(7)
+    setStatus(`Released ${paid} XLM to ${String(current.exporter)}. Transaction: ${sent.txHash}`)
+    setReleaseForm({ orderId: '' })
+    background('readAllOrders', readAllOrders(true))
+    background('readFarmerLoans', readFarmerLoans())
+    if (String(id) === traceId) background('viewTrace', readOrder())
+  }
+
+  // Returns the funds to the buyer after the deadline has passed.
+  async function refundOrder() {
+    if (!walletAddress) throw new Error('Connect a wallet first')
+    log('refund', 'form values', refundForm)
+
+    const id = toOrderId(refundForm.orderId)
+
+    setStatus('Checking order...')
+    const current = await fetchOrder(id)
+    log('refund', 'order fetched', current)
+    if (!current) throw new Error('Order not found')
+
+    if (statusLabel(current.status) !== 'Funded') {
+      throw new Error(`This order is ${statusLabel(current.status).toLowerCase()} and cannot be refunded`)
+    }
+
+    const deadlineMs = Number(current.deadline) * 1000
+    if (Date.now() <= deadlineMs) {
+      throw new Error(`Deadline not reached yet. Refund opens after ${new Date(deadlineMs).toLocaleString()}`)
+    }
+
+    const sent = await sendCall('refund', () => (escrowClient() as any).refund({ id }))
+
+    setStatus(`Order ${String(id)} refunded to the buyer. Transaction: ${sent.txHash}`)
+    setRefundForm({ orderId: '' })
     background('readAllOrders', readAllOrders(true))
     if (String(id) === traceId) background('viewTrace', readOrder())
   }
@@ -696,6 +795,7 @@ function App() {
           <button
             id="wallet-button"
             type="button"
+            title={walletAddress ? 'Click to disconnect' : 'Connect a Stellar wallet'}
             onClick={() => void runAction('connectWallet', connectWallet, false)}
           >
             {walletAddress
@@ -947,6 +1047,54 @@ function App() {
               <p><strong>Order ID:</strong> {String(loan.order_id)}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="grid-two">
+        <div className="panel active">
+          <div className="panel-heading">
+            <div><p className="step">06</p><h3>Release funds</h3></div>
+            <span>After both attestations</span>
+          </div>
+          <form onSubmit={(event) => submit(event, 'release', releaseOrder)}>
+            <label>
+              Order ID
+              <input
+                value={releaseForm.orderId}
+                onChange={(event) => setReleaseForm({ orderId: event.target.value })}
+                required
+                type="number"
+                min="0"
+              />
+            </label>
+            <div className="hash">
+              Sends the full escrow to the exporter address on this order (the farmer). Needs both attestations.
+            </div>
+            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Release Funds'}</button>
+          </form>
+        </div>
+
+        <div className="panel active">
+          <div className="panel-heading">
+            <div><p className="step">07</p><h3>Refund an order</h3></div>
+            <span>After the deadline</span>
+          </div>
+          <form onSubmit={(event) => submit(event, 'refund', refundOrder)}>
+            <label>
+              Order ID
+              <input
+                value={refundForm.orderId}
+                onChange={(event) => setRefundForm({ orderId: event.target.value })}
+                required
+                type="number"
+                min="0"
+              />
+            </label>
+            <div className="hash">
+              Returns the full escrow to the buyer. Only works for funded orders whose deadline has passed.
+            </div>
+            <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Refund Buyer'}</button>
+          </form>
         </div>
       </section>
 
