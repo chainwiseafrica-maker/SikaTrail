@@ -2,6 +2,10 @@
 
 use soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env, Vec};
 
+// About 5 seconds per ledger: keep data alive for ~30 days, refreshed once under ~6 days remain.
+const BUMP_THRESHOLD: u32 = 100_000;
+const BUMP_TO: u32 = 500_000;
+
 #[contracttype]
 #[derive(Clone)]
 pub enum AdvanceKey {
@@ -12,6 +16,7 @@ pub enum AdvanceKey {
     Advance(u64),
     FarmerLoan(u64, Address),
     FarmerLoanIds(u64),
+    LpBalance(Address),
 }
 
 #[contracttype]
@@ -52,11 +57,22 @@ impl AdvancePool {
 
         let balance: i128 = env.storage().instance().get(&AdvanceKey::Pool).unwrap_or(0);
         env.storage().instance().set(&AdvanceKey::Pool, &balance.checked_add(amount).unwrap());
+        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
+
+        let lp_key = AdvanceKey::LpBalance(lp.clone());
+        let lp_balance: i128 = env.storage().persistent().get(&lp_key).unwrap_or(0);
+        env.storage().persistent().set(&lp_key, &lp_balance.checked_add(amount).unwrap());
+        env.storage().persistent().extend_ttl(&lp_key, BUMP_THRESHOLD, BUMP_TO);
     }
 
     pub fn withdraw(env: Env, lp: Address, amount: i128) {
         lp.require_auth();
         assert!(amount > 0, "amount must be positive");
+
+        // An LP can only take back what they deposited.
+        let lp_key = AdvanceKey::LpBalance(lp.clone());
+        let lp_balance: i128 = env.storage().persistent().get(&lp_key).unwrap_or(0);
+        assert!(amount <= lp_balance, "amount exceeds your deposit");
 
         let balance: i128 = env.storage().instance().get(&AdvanceKey::Pool).unwrap_or(0);
         assert!(amount <= balance, "insufficient pool liquidity");
@@ -68,6 +84,16 @@ impl AdvancePool {
             &amount,
         );
         env.storage().instance().set(&AdvanceKey::Pool, &balance.checked_sub(amount).unwrap());
+        env.storage().persistent().set(&lp_key, &lp_balance.checked_sub(amount).unwrap());
+        env.storage().persistent().extend_ttl(&lp_key, BUMP_THRESHOLD, BUMP_TO);
+    }
+
+    pub fn pool_balance(env: Env) -> i128 {
+        env.storage().instance().get(&AdvanceKey::Pool).unwrap_or(0)
+    }
+
+    pub fn lp_balance(env: Env, lp: Address) -> i128 {
+        env.storage().persistent().get(&AdvanceKey::LpBalance(lp)).unwrap_or(0)
     }
 
     pub fn advance(
@@ -95,7 +121,9 @@ impl AdvancePool {
 
         env.storage().instance().set(&AdvanceKey::Pool, &pool.checked_sub(amount).unwrap());
         env.storage().persistent().set(&AdvanceKey::Advance(order_id), &amount);
-        env.storage().persistent().extend_ttl(&AdvanceKey::Advance(order_id), 500, 5000);
+        env.storage()
+            .persistent()
+            .extend_ttl(&AdvanceKey::Advance(order_id), BUMP_THRESHOLD, BUMP_TO);
         amount
     }
 
@@ -178,6 +206,7 @@ impl AdvancePool {
         );
 
         env.storage().instance().set(&AdvanceKey::Pool, &pool.checked_sub(amount).unwrap());
+        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
 
         let loan = FarmerLoan {
             order_id,
@@ -187,6 +216,7 @@ impl AdvancePool {
             fee_percent: 5,
         };
         env.storage().persistent().set(&key, &loan);
+        env.storage().persistent().extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
 
         let mut order_farmers: Vec<Address> = env
             .storage()
@@ -199,6 +229,9 @@ impl AdvancePool {
                 .persistent()
                 .set(&AdvanceKey::FarmerLoanIds(order_id), &order_farmers);
         }
+        env.storage()
+            .persistent()
+            .extend_ttl(&AdvanceKey::FarmerLoanIds(order_id), BUMP_THRESHOLD, BUMP_TO);
 
         balance
     }
@@ -236,6 +269,7 @@ impl AdvancePool {
 
         loan.balance = 0;
         env.storage().persistent().set(&key, &loan);
+        env.storage().persistent().extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
         0
     }
 

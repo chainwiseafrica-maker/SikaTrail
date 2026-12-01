@@ -4,6 +4,10 @@ use soroban_sdk::{
     contract, contractimpl, contracttype, token, Address, Env, IntoVal, Symbol, Vec,
 };
 
+// About 5 seconds per ledger: keep data alive for ~30 days, refreshed once under ~6 days remain.
+const BUMP_THRESHOLD: u32 = 100_000;
+const BUMP_TO: u32 = 500_000;
+
 #[contracttype]
 #[derive(Clone)]
 pub struct Delivery {
@@ -36,6 +40,18 @@ impl PayoutSplitter {
         env.storage().instance().set(&PayoutKey::Escrow, &escrow);
     }
 
+    // Lets the admin correct the escrow address without redeploying.
+    pub fn set_escrow(env: Env, admin: Address, escrow: Address) {
+        let stored: Address = env.storage().instance().get(&PayoutKey::Admin).unwrap();
+        admin.require_auth();
+        assert!(admin == stored, "admin only");
+        env.storage().instance().set(&PayoutKey::Escrow, &escrow);
+    }
+
+    pub fn get_escrow(env: Env) -> Address {
+        env.storage().instance().get(&PayoutKey::Escrow).unwrap()
+    }
+
     pub fn set_advance_pool(env: Env, admin: Address, pool: Address) {
         let stored: Address = env.storage().instance().get(&PayoutKey::Admin).unwrap();
         admin.require_auth();
@@ -53,16 +69,19 @@ impl PayoutSplitter {
         aggregator.require_auth();
         assert!(kg > 0, "kg must be positive");
 
+        let delivery_key = PayoutKey::Delivery(order_id, farmer.clone());
+
         let mut current: u32 = env
             .storage()
             .persistent()
-            .get(&PayoutKey::Delivery(order_id, farmer.clone()))
+            .get(&delivery_key)
             .unwrap_or(Delivery { aggregator: aggregator.clone(), farmer: farmer.clone(), kg: 0 })
             .kg;
         current = current.checked_add(kg).expect("delivery overflow");
 
         let delivery = Delivery { aggregator, farmer: farmer.clone(), kg: current };
-        env.storage().persistent().set(&PayoutKey::Delivery(order_id, farmer.clone()), &delivery);
+        env.storage().persistent().set(&delivery_key, &delivery);
+        env.storage().persistent().extend_ttl(&delivery_key, BUMP_THRESHOLD, BUMP_TO);
 
         let mut farmers: Vec<Address> = env
             .storage()
@@ -73,6 +92,9 @@ impl PayoutSplitter {
             farmers.push_back(farmer);
             env.storage().persistent().set(&PayoutKey::Farmers(order_id), &farmers);
         }
+        env.storage()
+            .persistent()
+            .extend_ttl(&PayoutKey::Farmers(order_id), BUMP_THRESHOLD, BUMP_TO);
     }
 
     pub fn release(

@@ -8,6 +8,10 @@ const FUNDED: u32 = 0;
 const RELEASED: u32 = 1;
 const REFUNDED: u32 = 2;
 
+// About 5 seconds per ledger: keep data alive for ~30 days, refreshed once under ~6 days remain.
+const BUMP_THRESHOLD: u32 = 100_000;
+const BUMP_TO: u32 = 500_000;
+
 #[contracttype]
 #[derive(Clone)]
 pub struct Order {
@@ -63,6 +67,10 @@ impl OrderEscrow {
         env.storage().instance().set(&ConfigKey::Splitter, &splitter);
     }
 
+    pub fn get_splitter(env: Env) -> Option<Address> {
+        env.storage().instance().get(&ConfigKey::Splitter)
+    }
+
     pub fn create_and_fund(
         env: Env,
         buyer: Address,
@@ -76,6 +84,7 @@ impl OrderEscrow {
     ) -> u64 {
         assert!(amount > 0, "amount must be positive");
         assert!(deadline > env.ledger().timestamp(), "invalid deadline");
+        assert!(qa != freight, "qa and freight must be different addresses");
         let local_token: Address = env
             .storage()
             .instance()
@@ -109,7 +118,9 @@ impl OrderEscrow {
             description,
         };
         env.storage().persistent().set(&OrderKey::Order(id), &order);
-        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+        env.storage()
+            .persistent()
+            .extend_ttl(&OrderKey::Order(id), BUMP_THRESHOLD, BUMP_TO);
 
         let mut ids: Vec<u64> = env
             .storage()
@@ -118,6 +129,7 @@ impl OrderEscrow {
             .unwrap_or(Vec::new(&env));
         ids.push_back(id);
         env.storage().instance().set(&ConfigKey::OrderIds, &ids);
+        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
 
         id
     }
@@ -128,15 +140,19 @@ impl OrderEscrow {
         assert!(order.status == FUNDED, "order not funded");
 
         if signer == order.qa {
+            assert!(order.qa_hash.is_none(), "QA already attested");
             order.qa_hash = Some(doc_hash);
         } else if signer == order.freight {
+            assert!(order.bol_hash.is_none(), "freight already attested");
             order.bol_hash = Some(doc_hash);
         } else {
             panic!("not an attestor");
         }
 
         env.storage().persistent().set(&OrderKey::Order(id), &order);
-        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+        env.storage()
+            .persistent()
+            .extend_ttl(&OrderKey::Order(id), BUMP_THRESHOLD, BUMP_TO);
     }
 
     pub fn refund(env: Env, id: u64) {
@@ -151,7 +167,9 @@ impl OrderEscrow {
         );
         order.status = REFUNDED;
         env.storage().persistent().set(&OrderKey::Order(id), &order);
-        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+        env.storage()
+            .persistent()
+            .extend_ttl(&OrderKey::Order(id), BUMP_THRESHOLD, BUMP_TO);
     }
 
     pub fn release(
@@ -162,6 +180,9 @@ impl OrderEscrow {
         aggregator_fee: i128,
     ) {
         let mut order: Order = env.storage().persistent().get(&OrderKey::Order(id)).unwrap();
+        // Only the buyer decides when the escrow is paid out.
+        order.buyer.require_auth();
+
         assert!(order.status == FUNDED, "order not funded");
         assert!(order.qa_hash.is_some(), "QA attestation missing");
         assert!(order.bol_hash.is_some(), "freight attestation missing");
@@ -194,7 +215,9 @@ impl OrderEscrow {
 
         order.status = RELEASED;
         env.storage().persistent().set(&OrderKey::Order(id), &order);
-        env.storage().persistent().extend_ttl(&OrderKey::Order(id), 500, 5000);
+        env.storage()
+            .persistent()
+            .extend_ttl(&OrderKey::Order(id), BUMP_THRESHOLD, BUMP_TO);
     }
 
     pub fn get_order(env: Env, id: u64) -> Order {

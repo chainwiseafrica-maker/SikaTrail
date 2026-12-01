@@ -34,7 +34,7 @@ if (typeof window !== "undefined") {
 export const networks = {
   testnet: {
     networkPassphrase: "Test SDF Network ; September 2015",
-    contractId: "CBI5W33TLYYCDOSA4KWRBXIMSAXHTY2B2HNFA4FBOKZZRONPHEXRHEE2",
+    contractId: "CBYXK2BYWWPM6SACHSBY45JCQZS4LY6IQHPUEELQT5TVOBJ7DG2DHS63",
   }
 } as const
 
@@ -74,9 +74,19 @@ export interface Client {
   initialize: ({admin, escrow, token}: {admin: string, escrow: string, token: string}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
   /**
+   * Construct and simulate a lp_balance transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  lp_balance: ({lp}: {lp: string}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
    * Construct and simulate a get_advance transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   get_advance: ({order_id}: {order_id: u64}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
+   * Construct and simulate a pool_balance transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  pool_balance: (options?: MethodOptions) => Promise<AssembledTransaction<i128>>
 
   /**
    * Construct and simulate a get_farmer_loan transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -122,7 +132,9 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAHZGVwb3NpdAAAAAACAAAAAAAAAAJscAAAAAAAEwAAAAAAAAAGYW1vdW50AAAAAAALAAAAAA==",
         "AAAAAAAAAAAAAAAId2l0aGRyYXcAAAACAAAAAAAAAAJscAAAAAAAEwAAAAAAAAAGYW1vdW50AAAAAAALAAAAAA==",
         "AAAAAAAAAAAAAAAKaW5pdGlhbGl6ZQAAAAAAAwAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAAZlc2Nyb3cAAAAAABMAAAAAAAAABXRva2VuAAAAAAAAEwAAAAA=",
+        "AAAAAAAAAAAAAAAKbHBfYmFsYW5jZQAAAAAAAQAAAAAAAAACbHAAAAAAABMAAAABAAAACw==",
         "AAAAAAAAAAAAAAALZ2V0X2FkdmFuY2UAAAAAAQAAAAAAAAAIb3JkZXJfaWQAAAAGAAAAAQAAAAs=",
+        "AAAAAAAAAAAAAAAMcG9vbF9iYWxhbmNlAAAAAAAAAAEAAAAL",
         "AAAAAAAAAAAAAAAPZ2V0X2Zhcm1lcl9sb2FuAAAAAAIAAAAAAAAACG9yZGVyX2lkAAAABgAAAAAAAAAGZmFybWVyAAAAAAATAAAAAQAAA+gAAAfQAAAACkZhcm1lckxvYW4AAA==",
         "AAAAAAAAAAAAAAARbGlzdF9mYXJtZXJfbG9hbnMAAAAAAAABAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAABAAAD6gAAB9AAAAAKRmFybWVyTG9hbgAA",
         "AAAAAAAAAAAAAAARcmVwYXlfZmFybWVyX2xvYW4AAAAAAAADAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAAAAAAABmZhcm1lcgAAAAAAEwAAAAAAAAAGYW1vdW50AAAAAAALAAAAAQAAAAs=",
@@ -136,7 +148,9 @@ export class Client extends ContractClient {
         deposit: this.txFromJSON<null>,
         withdraw: this.txFromJSON<null>,
         initialize: this.txFromJSON<null>,
+        lp_balance: this.txFromJSON<i128>,
         get_advance: this.txFromJSON<i128>,
+        pool_balance: this.txFromJSON<i128>,
         get_farmer_loan: this.txFromJSON<Option<FarmerLoan>>,
         list_farmer_loans: this.txFromJSON<Array<FarmerLoan>>,
         repay_farmer_loan: this.txFromJSON<i128>,

@@ -151,6 +151,17 @@ function errorMessage(error: unknown) {
   return typeof message === 'string' ? message : String(error)
 }
 
+// Plain-English hint for the most common simulation failures.
+function simulationHint(message: string) {
+  if (message.includes('Error(Auth, InvalidAction)')) {
+    return 'A contract asked for an authorization it could not get. Check that the connected wallet is the right account for this action.'
+  }
+  if (message.includes('Error(WasmVm, InvalidAction)')) {
+    return 'The contract rejected the call because one of its checks failed.'
+  }
+  return ''
+}
+
 function statusLabel(status: any) {
   const value = Array.isArray(status)
     ? status[0]
@@ -171,6 +182,10 @@ function statusClass(status: any) {
 function shortAddress(value: unknown) {
   const text = String(value ?? '')
   return text.length > 14 ? `${text.slice(0, 6)}...${text.slice(-6)}` : text
+}
+
+function xlm(stroops: bigint) {
+  return (Number(stroops) / STROOPS).toFixed(7)
 }
 
 function hexToBytes(hex: string) {
@@ -232,6 +247,41 @@ async function readContract(contractId: string, method: string, args: any[] = []
   return retval ? scValToNative(retval) : undefined
 }
 
+// XLM held by an address (the local token is native XLM).
+async function tokenBalance(holder: string) {
+  const value = await readContract(LOCAL_TOKEN_ID, 'balance', [addressArg(holder)])
+  return BigInt(value ?? 0)
+}
+
+// Confirms the escrow and the splitter point at each other, so release cannot fail on authorization.
+async function checkSplitterWiring() {
+  let splitterId: unknown
+  try {
+    splitterId = await readContract(ESCROW_ID, 'get_splitter')
+  } catch (error) {
+    console.warn('[SikaTrail:release] could not read get_splitter, skipping wiring check', error)
+    return
+  }
+
+  if (splitterId == null) {
+    throw new Error('The escrow has no splitter configured. The admin must call set_splitter on the escrow contract.')
+  }
+
+  let storedEscrow: unknown
+  try {
+    storedEscrow = await readContract(String(splitterId), 'get_escrow')
+  } catch (error) {
+    console.warn('[SikaTrail:release] could not read get_escrow, skipping wiring check', error)
+    return
+  }
+
+  if (storedEscrow != null && String(storedEscrow) !== ESCROW_ID) {
+    throw new Error(
+      `The splitter (${shortAddress(splitterId)}) was initialized with a different escrow (${shortAddress(storedEscrow)}) than this app uses (${shortAddress(ESCROW_ID)}). The admin must call set_escrow on the splitter.`,
+    )
+  }
+}
+
 function App() {
   const [tab, setTab] = useState<TabId>('fund')
   const [walletAddress, setWalletAddress] = useState('')
@@ -244,6 +294,7 @@ function App() {
   const [fileKey, setFileKey] = useState(0)
   const [orders, setOrders] = useState<OrderEntry[]>([])
   const [farmerLoans, setFarmerLoans] = useState<any[]>([])
+  const [poolBalance, setPoolBalance] = useState<bigint | null>(null)
   const [fundForm, setFundForm] = useState({
     exporter: '',
     amount: '',
@@ -255,6 +306,7 @@ function App() {
   const [attestForm, setAttestForm] = useState({ orderId: '', role: 'qa' })
   const [loanForm, setLoanForm] = useState({ orderId: '', amount: '' })
   const [repayForm, setRepayForm] = useState({ orderId: '', amount: '' })
+  const [depositForm, setDepositForm] = useState({ amount: '' })
   const [releaseForm, setReleaseForm] = useState({ orderId: '' })
   const [refundForm, setRefundForm] = useState({ orderId: '' })
 
@@ -285,6 +337,7 @@ function App() {
     // Public data: no wallet needed.
     background('readAllOrders', readAllOrders(true))
     background('readFarmerLoans', readFarmerLoans())
+    background('readPool', readPool())
 
     return () => {
       window.removeEventListener('error', onWindowError)
@@ -380,7 +433,12 @@ function App() {
     const simulation = transaction.simulation
     log(scope, 'simulation result', simulation)
     if (simulation && rpc.Api.isSimulationError(simulation)) {
-      throw new Error(`Simulation failed: ${simulation.error}`)
+      console.error(
+        `[SikaTrail:${scope}] simulation diagnostic events`,
+        decodeDiagnosticEvents((simulation as any).events),
+      )
+      const hint = simulationHint(simulation.error)
+      throw new Error(`Simulation failed: ${simulation.error}${hint ? `. ${hint}` : ''}`)
     }
 
     const built = transaction.built
@@ -649,6 +707,7 @@ function App() {
   }
 
   // Releases the full escrow to the exporter (the farmer) once both documents are attested.
+  // Only the buyer can sign this.
   async function releaseOrder() {
     if (!walletAddress) throw new Error('Connect a wallet first')
     log('release', 'form values', releaseForm)
@@ -665,6 +724,15 @@ function App() {
     }
     if (!current.qa_hash) throw new Error('QA attestation is still missing')
     if (!current.bol_hash) throw new Error('Freight attestation is still missing')
+
+    if (String(current.buyer) !== walletAddress) {
+      throw new Error(
+        `Only the buyer (${shortAddress(current.buyer)}) can release this order. Switch your wallet to the buyer account.`,
+      )
+    }
+
+    setStatus('Checking contract configuration...')
+    await checkSplitterWiring()
 
     const args = {
       id,
@@ -713,6 +781,16 @@ function App() {
     if (String(id) === traceId) background('viewTrace', readOrder())
   }
 
+  async function readPool() {
+    try {
+      const value = await readContract(ADVANCE_POOL_ID, 'pool_balance')
+      setPoolBalance(BigInt(value ?? 0))
+    } catch (error) {
+      console.warn('[SikaTrail:readPool] could not read pool balance', error)
+      setPoolBalance(null)
+    }
+  }
+
   // Loans are stored per order, so this walks every order ID (plus the one just used).
   async function readFarmerLoans(extraOrderId?: bigint) {
     const ids = new Set<string>()
@@ -740,13 +818,51 @@ function App() {
     setFarmerLoans(all)
   }
 
+  async function depositToPool() {
+    if (!walletAddress) throw new Error('Connect a wallet first')
+    log('deposit', 'form values', depositForm)
+
+    const amount = toStroops(depositForm.amount, 'deposit amount')
+
+    const walletBalance = await tokenBalance(walletAddress)
+    if (walletBalance < amount) {
+      throw new Error(`Your wallet holds ${xlm(walletBalance)} XLM, which is less than the deposit.`)
+    }
+
+    const sent = await sendCall('deposit', () =>
+      (advanceClient() as any).deposit({ lp: walletAddress, amount }),
+    )
+
+    setStatus(`Deposited ${xlm(amount)} XLM into the pool. Transaction: ${sent.txHash}`)
+    setDepositForm({ amount: '' })
+    background('readPool', readPool())
+  }
+
   async function requestFarmerLoan() {
     if (!walletAddress) throw new Error('Connect a wallet first')
     log('requestLoan', 'form values', loanForm)
 
     const orderId = toOrderId(loanForm.orderId)
     const amount = toStroops(loanForm.amount, 'loan amount')
-    log('requestLoan', 'contract arguments', { order_id: orderId, farmer: walletAddress, amount })
+
+    setStatus('Checking the pool and your existing loans...')
+    const available = BigInt((await readContract(ADVANCE_POOL_ID, 'pool_balance')) ?? 0)
+    log('requestLoan', 'pool liquidity (stroops)', available)
+    if (available < amount) {
+      throw new Error(
+        `The pool holds ${xlm(available)} XLM, which is less than the ${xlm(amount)} XLM you asked for. Add liquidity in the "Fund the pool" panel first.`,
+      )
+    }
+
+    const existing = await readContract(ADVANCE_POOL_ID, 'get_farmer_loan', [
+      u64(orderId),
+      addressArg(walletAddress),
+    ])
+    if (existing && BigInt(existing.balance) > 0n) {
+      throw new Error(
+        `This wallet already owes ${xlm(BigInt(existing.balance))} XLM on order ${String(orderId)}. Repay it first.`,
+      )
+    }
 
     const sent = await sendCall('requestLoan', () =>
       (advanceClient() as any).request_farmer_loan({
@@ -756,9 +872,12 @@ function App() {
       }),
     )
 
-    setStatus(`Farmer loan requested. Transaction: ${sent.txHash}`)
+    const owed =
+      typeof sent.result === 'bigint' ? ` You owe ${xlm(sent.result)} XLM (includes the 5% fee).` : ''
+    setStatus(`Farmer loan received.${owed} Transaction: ${sent.txHash}`)
     setLoanForm({ orderId: '', amount: '' })
     background('readFarmerLoans', readFarmerLoans(orderId))
+    background('readPool', readPool())
   }
 
   async function repayFarmerLoan() {
@@ -766,7 +885,7 @@ function App() {
     log('repayLoan', 'form values', repayForm)
 
     const orderId = toOrderId(repayForm.orderId)
-    const entered = toStroops(repayForm.amount, 'repayment amount')
+    const typed = repayForm.amount.trim() === '' ? null : toStroops(repayForm.amount, 'repayment amount')
 
     setStatus('Checking loan balance...')
     const loan = await readContract(ADVANCE_POOL_ID, 'get_farmer_loan', [
@@ -778,12 +897,18 @@ function App() {
     if (!loan) throw new Error('No farmer loan found for this wallet on that order')
 
     const outstanding = BigInt(loan.balance)
-    log('repayLoan', 'amounts (stroops)', { outstanding, entered })
     if (outstanding <= 0n) throw new Error('This farmer loan is already repaid')
 
-    if (entered !== outstanding) {
+    if (typed !== null && typed !== outstanding) {
       throw new Error(
-        `Full repayment required: ${(Number(outstanding) / STROOPS).toFixed(7)} XLM`,
+        `The full balance is ${xlm(outstanding)} XLM (principal plus the 5% fee). Leave the amount empty to repay it.`,
+      )
+    }
+
+    const walletBalance = await tokenBalance(walletAddress)
+    if (walletBalance < outstanding) {
+      throw new Error(
+        `Your wallet holds ${xlm(walletBalance)} XLM but the repayment is ${xlm(outstanding)} XLM.`,
       )
     }
 
@@ -795,9 +920,10 @@ function App() {
       }),
     )
 
-    setStatus(`Farmer loan repaid and balance set to zero. Transaction: ${sent.txHash}`)
+    setStatus(`Loan repaid (${xlm(outstanding)} XLM). Transaction: ${sent.txHash}`)
     setRepayForm({ orderId: '', amount: '' })
     background('readFarmerLoans', readFarmerLoans(orderId))
+    background('readPool', readPool())
   }
 
   function submit(event: FormEvent<HTMLFormElement>, scope: string, action: () => Promise<void>, lock = true) {
@@ -1055,7 +1181,33 @@ function App() {
 
       {tab === 'loans' && (
         <>
-          <div className="panel-grid">
+          <section className="panel">
+            <div className="panel-heading">
+              <div><p className="step">05</p><h3>Fund the pool</h3></div>
+              <span>Liquidity</span>
+            </div>
+            <div className="hash" style={{ marginBottom: 14 }}>
+              Pool liquidity available for loans:{' '}
+              <strong>{poolBalance === null ? 'unavailable' : `${xlm(poolBalance)} XLM`}</strong>
+            </div>
+            <form onSubmit={(event) => submit(event, 'deposit', depositToPool)}>
+              <label>
+                Deposit amount (XLM)
+                <input
+                  value={depositForm.amount}
+                  onChange={(event) => setDepositForm({ amount: event.target.value })}
+                  required
+                  type="number"
+                  inputMode="decimal"
+                  min="0.0000001"
+                  step="0.0000001"
+                />
+              </label>
+              <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Deposit'}</button>
+            </form>
+          </section>
+
+          <div className="panel-grid" style={{ marginTop: 18 }}>
             <section className="panel">
               <div className="panel-heading">
                 <div><p className="step">05</p><h3>Request a loan</h3></div>
@@ -1096,15 +1248,15 @@ function App() {
               </div>
               <form onSubmit={(event) => submit(event, 'repayLoan', repayFarmerLoan)}>
                 <label>
-                  Full repayment amount
+                  Repayment amount (optional)
                   <input
                     value={repayForm.amount}
                     onChange={(event) => setRepayForm((value) => ({ ...value, amount: event.target.value }))}
-                    required
                     type="number"
                     inputMode="decimal"
                     min="0.0000001"
                     step="0.0000001"
+                    placeholder="Leave empty to repay the full balance"
                   />
                 </label>
                 <label>
@@ -1123,7 +1275,7 @@ function App() {
             </section>
           </div>
 
-          <section className="panel">
+          <section className="panel" style={{ marginTop: 18 }}>
             <div className="panel-heading">
               <div><h3>Farmer loans</h3></div>
               <span>{farmerLoans.length} loan(s)</span>
@@ -1132,9 +1284,18 @@ function App() {
               <button
                 type="button"
                 className="secondary"
-                onClick={() => void runAction('refreshFarmerLoans', () => readFarmerLoans(), false)}
+                onClick={() =>
+                  void runAction(
+                    'refreshFarmerLoans',
+                    async () => {
+                      await readFarmerLoans()
+                      await readPool()
+                    },
+                    false,
+                  )
+                }
               >
-                Refresh farmer loans
+                Refresh loans and pool
               </button>
             </div>
             {farmerLoans.length === 0 ? (
@@ -1165,7 +1326,7 @@ function App() {
           <section className="panel">
             <div className="panel-heading">
               <div><p className="step">06</p><h3>Release funds</h3></div>
-              <span>After both attestations</span>
+              <span>Buyer only</span>
             </div>
             <form onSubmit={(event) => submit(event, 'release', releaseOrder)}>
               <label>
@@ -1180,7 +1341,8 @@ function App() {
                 />
               </label>
               <div className="hash">
-                Sends the full escrow to the exporter address on this order (the farmer). Needs both attestations.
+                Sends the full escrow to the exporter address on this order (the farmer). Needs both attestations,
+                and must be signed by the buyer wallet.
               </div>
               <button type="submit" disabled={busy}>{busy ? 'Working...' : 'Release Funds'}</button>
             </form>

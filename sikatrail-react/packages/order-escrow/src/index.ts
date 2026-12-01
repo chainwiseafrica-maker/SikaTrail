@@ -34,7 +34,7 @@ if (typeof window !== "undefined") {
 export const networks = {
   testnet: {
     networkPassphrase: "Test SDF Network ; September 2015",
-    contractId: "CBQB26FONTWG53Q3Y3NZOOZHOSKDHSYG6GG2MI2MBATOVXPFP634545H",
+    contractId: "CCJK2PIETPJRWYV5JYGO4PDXJU2LCP366ZYNECXTJD2J7U7B42F4HBZ6",
   }
 } as const
 
@@ -86,6 +86,11 @@ export interface Client {
   list_orders: (options?: MethodOptions) => Promise<AssembledTransaction<Array<Order>>>
 
   /**
+   * Construct and simulate a get_splitter transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  get_splitter: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>
+
+  /**
    * Construct and simulate a set_splitter transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   set_splitter: ({admin, splitter}: {admin: string, splitter: string}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
@@ -125,6 +130,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAJZ2V0X29yZGVyAAAAAAAAAQAAAAAAAAACaWQAAAAAAAYAAAABAAAH0AAAAAVPcmRlcgAAAA==",
         "AAAAAAAAAAAAAAAKaW5pdGlhbGl6ZQAAAAAAAgAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAAtsb2NhbF90b2tlbgAAAAATAAAAAA==",
         "AAAAAAAAAAAAAAALbGlzdF9vcmRlcnMAAAAAAAAAAAEAAAPqAAAH0AAAAAVPcmRlcgAAAA==",
+        "AAAAAAAAAAAAAAAMZ2V0X3NwbGl0dGVyAAAAAAAAAAEAAAPoAAAAEw==",
         "AAAAAAAAAAAAAAAMc2V0X3NwbGl0dGVyAAAAAgAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAAhzcGxpdHRlcgAAABMAAAAA",
         "AAAAAAAAAAAAAAANZ2V0X29yZGVyX2lkcwAAAAAAAAAAAAABAAAD6gAAAAY=",
         "AAAAAAAAAAAAAAAPY3JlYXRlX2FuZF9mdW5kAAAAAAgAAAAAAAAABWJ1eWVyAAAAAAAAEwAAAAAAAAAIZXhwb3J0ZXIAAAATAAAAAAAAAAV0b2tlbgAAAAAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAACcWEAAAAAABMAAAAAAAAAB2ZyZWlnaHQAAAAAEwAAAAAAAAAIZGVhZGxpbmUAAAAGAAAAAAAAAAtkZXNjcmlwdGlvbgAAAAAQAAAAAQAAAAY=" ]),
@@ -138,6 +144,7 @@ export class Client extends ContractClient {
         get_order: this.txFromJSON<Order>,
         initialize: this.txFromJSON<null>,
         list_orders: this.txFromJSON<Array<Order>>,
+        get_splitter: this.txFromJSON<Option<string>>,
         set_splitter: this.txFromJSON<null>,
         get_order_ids: this.txFromJSON<Array<u64>>,
         create_and_fund: this.txFromJSON<u64>
